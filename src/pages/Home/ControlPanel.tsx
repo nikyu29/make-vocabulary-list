@@ -78,15 +78,21 @@ const ControlPanel = ({ wordbook }: Props) => {
   const perPage = (sheetOptions?.columns || 1) * (sheetOptions?.rows || 1);
   const pageCount = Math.max(1, Math.ceil((selectedEntries?.length || 0) / perPage));
 
+  // 타입스크립트 에러 방지를 위한 안전한 메타 변수 처리
+  const formatText = source?.format ? source.format.toUpperCase() : '';
+  const pageCountNum = source ? (source as any).pageCount : undefined;
+  const pageCountText = pageCountNum ? ` · ${pageCountNum}쪽` : '';
+  const entriesCount = entries?.length || 0;
+
   return (
     <aside className={s.panel}>
       <section className={s.section}>
         <div className={s.sourceCard}>
           <span className={s.sourceName}>{source?.name}</span>
           <span className={s.sourceMeta}>
-            {source?.format?.toUpperCase()}
-            {source?.pageCount ? ` · ${source.pageCount}쪽` : ''} · 단어{' '}
-            {entries?.length || 0}개
+            {formatText}
+            {pageCountText}
+            {` · 단어 ${entriesCount}개`}
           </span>
         </div>
 
