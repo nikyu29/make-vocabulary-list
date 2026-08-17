@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Button,
   NumberField,
@@ -14,7 +15,6 @@ import {
   READING_MODE_LABEL,
   SHEET_GRID,
 } from '@/constants';
-import { formatPageRanges } from '@/lib';
 import type { Wordbook } from '@/hooks';
 import type { FaceMode, FontScale, ReadingMode, SortOrder } from '@/types';
 import WordPicker from './WordPicker';
@@ -25,7 +25,7 @@ const ORDER_OPTIONS = (Object.keys(ORDER_LABEL) as SortOrder[]).map(
 );
 
 /* 짝을 읽을 때는 단어마다 한 번씩이라 빈도순이 의미가 없다. */
-const PAIR_ORDER_OPTIONS = ORDER_OPTIONS.filter(
+const PAIR_ORDER_OPTIONS = (ORDER_OPTIONS || []).filter(
   (option) => option.value !== 'frequency',
 );
 
@@ -54,8 +54,8 @@ interface Props {
 const ControlPanel = ({ wordbook }: Props) => {
   const {
     source,
-    entries,
-    selectedEntries,
+    entries = [],
+    selectedEntries = [],
     extractOptions,
     sheetOptions,
     readingMode,
@@ -64,19 +64,19 @@ const ControlPanel = ({ wordbook }: Props) => {
     missingMeaningCount,
     lookupStatus,
     canReextract,
-    selectedPages,
-    pageCount,
     updateExtractOptions,
     updateSheetOptions,
     changeReadingMode,
-  } = wordbook;
+  } = wordbook || {};
+
+  // 쪽 고르기 입력 상태 관리
+  const [pageRangeInput, setPageRangeInput] = useState('');
 
   const isPairMode = readingMode === 'pair';
   /* 한글이 한 글자도 안 읽혔다면 파서 문제가 아니라 문서에 글자가 없는 것이다. */
   const noHangulInFile = (source?.hangulCount ?? 0) === 0;
-  const perPage = sheetOptions.columns * sheetOptions.rows;
-  /* 인쇄될 시트 장수. 위쪽 pageCount(원본 PDF 쪽수)와 다른 값이다. */
-  const sheetCount = Math.max(1, Math.ceil(selectedEntries.length / perPage));
+  const perPage = (sheetOptions?.columns || 1) * (sheetOptions?.rows || 1);
+  const pageCount = Math.max(1, Math.ceil((selectedEntries?.length || 0) / perPage));
 
   return (
     <aside className={s.panel}>
@@ -84,15 +84,31 @@ const ControlPanel = ({ wordbook }: Props) => {
         <div className={s.sourceCard}>
           <span className={s.sourceName}>{source?.name}</span>
           <span className={s.sourceMeta}>
-            {source?.format.toUpperCase()}
-            {pageCount > 1 ? ` · ${selectedPages.length}/${pageCount}쪽` : ''} ·
-            단어 {entries.length}개
+            {source?.format?.toUpperCase()}
+            {source?.pageCount ? ` · ${source.pageCount}쪽` : ''} · 단어{' '}
+            {entries?.length || 0}개
           </span>
-          {pageCount > 1 && selectedPages.length < pageCount && (
-            <span className={s.sourceMeta}>
-              {formatPageRanges(selectedPages)}쪽에서 뽑았습니다
-            </span>
-          )}
+        </div>
+
+        {/* 쪽 고르기 UI 추가 섹션 */}
+        <div style={{ marginTop: '12px' }}>
+          <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+            쪽 고르기 (예: 1-10, 15, 20-25)
+          </label>
+          <input
+            type="text"
+            value={pageRangeInput}
+            onChange={(e) => setPageRangeInput(e.target.value)}
+            placeholder="추출할 페이지 범위를 입력하세요"
+            style={{
+              width: '100%',
+              padding: '8px 12px',
+              borderRadius: '6px',
+              border: '1px solid #d1d5db',
+              fontSize: '14px',
+              boxSizing: 'border-box'
+            }}
+          />
         </div>
 
         {/*
@@ -104,7 +120,7 @@ const ControlPanel = ({ wordbook }: Props) => {
           <p className={s.warning}>
             {noHangulInFile
               ? '이 문서에서 한글이 한 글자도 읽히지 않았습니다. 뜻이 이미지로 들어 있거나 글자 정보가 없는 PDF입니다.'
-              : `한글은 ${source?.hangulCount.toLocaleString()}자 읽혔지만 단어와 짝을 짓지 못했습니다.`}{' '}
+              : `한글은 ${(source?.hangulCount ?? 0).toLocaleString()}자 읽혔지만 단어와 짝을 짓지 못했습니다.`}{' '}
             아래에서 사전으로 뜻을 채울 수 있습니다.
           </p>
         )}
@@ -114,7 +130,7 @@ const ControlPanel = ({ wordbook }: Props) => {
             <Button
               full
               variant={hasMeanings ? 'secondary' : 'primary'}
-              onClick={wordbook.fetchMeanings}
+              onClick={wordbook?.fetchMeanings}
               disabled={Boolean(lookupStatus)}
               title="위키낱말사전에서 한글 뜻을 받아옵니다"
             >
@@ -159,7 +175,7 @@ const ControlPanel = ({ wordbook }: Props) => {
         <div className={s.optionList}>
           <NumberField
             label="최소 길이"
-            value={extractOptions.minLength}
+            value={extractOptions?.minLength}
             min={EXTRACT_LIMIT.minLength.min}
             max={EXTRACT_LIMIT.minLength.max}
             suffix="자"
@@ -167,7 +183,7 @@ const ControlPanel = ({ wordbook }: Props) => {
           />
           <NumberField
             label="최대 길이"
-            value={extractOptions.maxLength}
+            value={extractOptions?.maxLength}
             min={EXTRACT_LIMIT.maxLength.min}
             max={EXTRACT_LIMIT.maxLength.max}
             suffix="자"
@@ -176,7 +192,7 @@ const ControlPanel = ({ wordbook }: Props) => {
           <Switch
             label="기능어 제외"
             description="the, of, is 같은 단어를 뺍니다"
-            checked={extractOptions.removeStopwords}
+            checked={extractOptions?.removeStopwords}
             onChange={(removeStopwords) =>
               updateExtractOptions({ removeStopwords })
             }
@@ -187,7 +203,7 @@ const ControlPanel = ({ wordbook }: Props) => {
               <Switch
                 label="변화형 합치기"
                 description="문서에 원형이 함께 있을 때만 -s, -ed, -ing 를 원형으로 합칩니다"
-                checked={extractOptions.mergeInflections}
+                checked={extractOptions?.mergeInflections}
                 onChange={(mergeInflections) =>
                   updateExtractOptions({ mergeInflections })
                 }
@@ -195,7 +211,7 @@ const ControlPanel = ({ wordbook }: Props) => {
               <Switch
                 label="고유명사 제외"
                 description="문서에서 늘 대문자로만 나온 단어를 뺍니다"
-                checked={extractOptions.removeProperNouns}
+                checked={extractOptions?.removeProperNouns}
                 onChange={(removeProperNouns) =>
                   updateExtractOptions({ removeProperNouns })
                 }
@@ -204,7 +220,7 @@ const ControlPanel = ({ wordbook }: Props) => {
           )}
           <Switch
             label="원문 대소문자 유지"
-            checked={extractOptions.keepOriginalCase}
+            checked={extractOptions?.keepOriginalCase}
             onChange={(keepOriginalCase) =>
               updateExtractOptions({ keepOriginalCase })
             }
@@ -222,7 +238,7 @@ const ControlPanel = ({ wordbook }: Props) => {
         <div className={s.sectionHead}>
           <h2 className={s.sectionTitle}>인쇄</h2>
           <span className={s.sectionNote}>
-            {sheetCount}장 · 쪽당 {perPage}개
+            {pageCount}장 · 쪽당 {perPage}개
           </span>
         </div>
 
@@ -231,11 +247,11 @@ const ControlPanel = ({ wordbook }: Props) => {
             <SegmentedControl
               label="문제 유형"
               options={FACE_OPTIONS}
-              value={sheetOptions.face}
-              onChange={wordbook.changeFace}
+              value={sheetOptions?.face}
+              onChange={wordbook?.changeFace}
             />
             <span className={s.sectionNote}>
-              {FACE_DESCRIPTION[sheetOptions.face]}
+              {FACE_DESCRIPTION[sheetOptions?.face]}
             </span>
           </>
         ) : (
@@ -247,17 +263,17 @@ const ControlPanel = ({ wordbook }: Props) => {
         <SegmentedControl
           label="배치 순서"
           options={isPairMode ? PAIR_ORDER_OPTIONS : ORDER_OPTIONS}
-          value={sheetOptions.order}
+          value={sheetOptions?.order}
           onChange={(order) => updateSheetOptions({ order })}
         />
 
-        {sheetOptions.order === 'random' && (
+        {sheetOptions?.order === 'random' && (
           <div className={s.seedRow}>
-            <span className={s.seedValue}>배치 번호 {sheetOptions.seed}</span>
+            <span className={s.seedValue}>배치 번호 {sheetOptions?.seed}</span>
             <button
               type="button"
               className={s.bulkButton}
-              onClick={wordbook.reshuffle}
+              onClick={wordbook?.reshuffle}
               title="같은 배치 번호로는 언제든 같은 순서가 다시 나옵니다"
             >
               다시 섞기
@@ -268,14 +284,14 @@ const ControlPanel = ({ wordbook }: Props) => {
         <SegmentedControl
           label="글자 크기"
           options={FONT_SCALE_OPTIONS}
-          value={sheetOptions.fontScale}
+          value={sheetOptions?.fontScale}
           onChange={(fontScale) => updateSheetOptions({ fontScale })}
         />
 
         <div className={s.optionList}>
           <NumberField
             label="단 수"
-            value={sheetOptions.columns}
+            value={sheetOptions?.columns}
             min={SHEET_GRID.columns.min}
             max={SHEET_GRID.columns.max}
             suffix="칸"
@@ -283,7 +299,7 @@ const ControlPanel = ({ wordbook }: Props) => {
           />
           <NumberField
             label="줄 수"
-            value={sheetOptions.rows}
+            value={sheetOptions?.rows}
             min={SHEET_GRID.rows.min}
             max={SHEET_GRID.rows.max}
             suffix="줄"
@@ -291,19 +307,19 @@ const ControlPanel = ({ wordbook }: Props) => {
           />
           <Switch
             label="번호 표시"
-            checked={sheetOptions.showIndex}
+            checked={sheetOptions?.showIndex}
             onChange={(showIndex) => updateSheetOptions({ showIndex })}
           />
           <Switch
             label="답 쓰는 줄"
-            checked={sheetOptions.showAnswerLine}
+            checked={sheetOptions?.showAnswerLine}
             onChange={(showAnswerLine) =>
               updateSheetOptions({ showAnswerLine })
             }
           />
           <Switch
             label="암기 체크칸"
-            checked={sheetOptions.showCheckbox}
+            checked={sheetOptions?.showCheckbox}
             onChange={(showCheckbox) => updateSheetOptions({ showCheckbox })}
           />
         </div>
