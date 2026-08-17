@@ -19,4 +19,16 @@ export {
   type LookupStatus,
 } from './dictionary';
 export { readMeaningCache, writeMeaningCache } from './meaningCache';
-export { detectFormat, readDocument, UnsupportedFileError } from './extract';
+export {
+  detectFormat,
+  readDocument,
+  UnsupportedFileError,
+  type ReadOptions,
+} from './extract';
+export type { PageThumbnail } from './extract/pdf';
+export {
+  allPages,
+  formatPageRanges,
+  parsePageRange,
+  textOfPages,
+} from './pages';

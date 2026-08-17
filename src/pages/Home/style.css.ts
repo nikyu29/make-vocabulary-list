@@ -1,4 +1,4 @@
-import { style } from '@vanilla-extract/css';
+import { style, styleVariants } from '@vanilla-extract/css';
 import {
   elevation,
   flex,
@@ -163,6 +163,149 @@ export const stage = style({
     },
   },
 });
+
+/* ── 쪽 고르기 ─────────────────────────────────────────────── */
+
+export const stageTabs = style([flex.VERTICAL, { gap: '2px' }]);
+
+const stageTabBase = style([
+  font.label,
+  flex.CENTER,
+  {
+    height: '30px',
+    padding: `0 ${spacing.md}`,
+    borderRadius: layout.radius.md,
+    color: theme.textSecondary,
+
+    ':hover': { color: theme.textPrimary },
+  },
+]);
+
+export const stageTab = styleVariants({
+  off: [stageTabBase],
+  on: [
+    stageTabBase,
+    {
+      backgroundColor: theme.surface,
+      color: theme.accent,
+      boxShadow: elevation[1],
+      ':hover': { color: theme.accent },
+    },
+  ],
+});
+
+export const pickerBody = style([
+  flex.COLUMN_FLEX,
+  {
+    flex: 1,
+    minHeight: 0,
+    gap: spacing.md,
+    padding: spacing.lg,
+    overflowY: 'auto',
+  },
+]);
+
+export const pickerBar = style([flex.COLUMN_FLEX, { gap: '6px' }]);
+
+export const rangeRow = style([
+  flex.VERTICAL,
+  { flexWrap: 'wrap', gap: '6px' },
+]);
+
+export const rangeInput = style([
+  font.body,
+  {
+    width: '150px',
+    height: '36px',
+    padding: `0 ${spacing.sm}`,
+    borderRadius: layout.radius.md,
+    border: `1px solid ${theme.outline}`,
+    backgroundColor: theme.surface,
+
+    '::placeholder': { color: theme.textTertiary },
+    ':focus': { borderColor: theme.accent },
+  },
+]);
+
+export const pickerHint = style([font.caption, { color: theme.textSecondary }]);
+
+/*
+ * 칸 폭에 위쪽 한계를 두는 이유는, 그림을 미리 그려 두기 때문이다.
+ * `1fr` 로 두면 칸이 300px 까지 늘어나 200px 로 구워 둔 그림이 늘어나 뭉갠다.
+ * 아래쪽은 좁은 화면에서 알아볼 수 있는 선이다.
+ */
+export const pageGrid = style({
+  display: 'grid',
+  gap: spacing.md,
+  gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 200px))',
+  /* 쪽마다 모양이 달라도(가로 쪽) 같은 줄의 카드가 함께 늘어나지 않게 한다. */
+  alignItems: 'start',
+});
+
+const pageCardBase = style([
+  flex.COLUMN_FLEX,
+  {
+    gap: '6px',
+    padding: '6px',
+    borderRadius: layout.radius.md,
+    border: `1.5px solid ${theme.outline}`,
+    backgroundColor: theme.surface,
+    transition: 'border-color 0.12s, box-shadow 0.12s',
+
+    ':hover': { borderColor: theme.outlineStrong },
+  },
+]);
+
+export const pageCard = style([pageCardBase]);
+
+export const pageCardOn = style([
+  pageCardBase,
+  {
+    borderColor: theme.accent,
+    boxShadow: elevation[2],
+  },
+]);
+
+/** 그림이 오기 전에도 자리를 잡아 둬야 격자가 흔들리지 않는다. 실제 비율은 도착하면 덮어쓴다. */
+export const pageThumb = style([
+  flex.CENTER,
+  {
+    width: '100%',
+    aspectRatio: '1 / 1.414',
+    borderRadius: layout.radius.sm,
+    backgroundColor: theme.track,
+    overflow: 'hidden',
+    /*
+     * 고르지 않은 쪽은 그림만 흐리게 둔다.
+     * 카드째로 흐리면 쪽 번호와 단어 수까지 흐려져, 정작 고를 때 볼 것이 안 보인다.
+     */
+    opacity: 0.45,
+    transition: 'opacity 0.12s',
+
+    selectors: {
+      [`${pageCardOn} &`]: { opacity: 1 },
+      [`${pageCard}:hover &`]: { opacity: 0.75 },
+    },
+  },
+]);
+
+export const pageImage = style({
+  display: 'block',
+  width: '100%',
+  height: '100%',
+  /* 칸을 쪽 비율대로 잡아 뒀으니 채워도 잘리지 않는다. */
+  objectFit: 'cover',
+});
+
+export const pageLoading = style([font.metric, { color: theme.textTertiary }]);
+
+export const pageMeta = style([
+  flex.BETWEEN,
+  font.caption,
+  { padding: '0 2px', color: theme.textSecondary },
+]);
+
+export const pageEmpty = style({ color: theme.textTertiary });
 
 /* ── 첫 화면 ───────────────────────────────────────────────── */
 

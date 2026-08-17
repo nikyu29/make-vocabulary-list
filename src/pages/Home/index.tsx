@@ -3,6 +3,7 @@ import Sheet from '@/components/sheet';
 import { PAGE } from '@/constants';
 import { useAutoScale, useWordbook } from '@/hooks';
 import ControlPanel from './ControlPanel';
+import PagePicker from './PagePicker';
 import * as s from './style.css';
 
 /** A4 폭 210mm 를 96dpi 화면 픽셀로 환산한 값. */
@@ -12,7 +13,11 @@ const Home = () => {
   const wordbook = useWordbook();
   const { ref, scale } = useAutoScale(PAGE_WIDTH_PX);
 
-  const { source, selectedEntries, printedEntries, sheetOptions } = wordbook;
+  const { source, selectedEntries, printedEntries, sheetOptions, pageCount } =
+    wordbook;
+
+  const { stage, setStage } = wordbook;
+  const canPickPages = pageCount > 1;
 
   if (!source) {
     return (
@@ -62,28 +67,55 @@ const Home = () => {
 
         <main className={s.preview}>
           <div className={s.previewBar}>
+            {canPickPages ? (
+              <div className={s.stageTabs}>
+                <button
+                  type="button"
+                  className={stage === 'pages' ? s.stageTab.on : s.stageTab.off}
+                  aria-pressed={stage === 'pages'}
+                  onClick={() => setStage('pages')}
+                >
+                  1. 쪽 고르기 ({wordbook.selectedPages.length}/{pageCount})
+                </button>
+                <button
+                  type="button"
+                  className={stage === 'sheet' ? s.stageTab.on : s.stageTab.off}
+                  aria-pressed={stage === 'sheet'}
+                  onClick={() => setStage('sheet')}
+                >
+                  2. 단어장 확인
+                </button>
+              </div>
+            ) : (
+              <span className={s.previewMeta}>
+                A4 세로 · 미리보기 {Math.round(scale * 100)}%
+              </span>
+            )}
+
             <span className={s.previewMeta}>
-              A4 세로 · 미리보기 {Math.round(scale * 100)}%
-            </span>
-            <span className={s.previewMeta}>
-              브라우저 인쇄 설정에서 배율은 100%, 여백은 &apos;없음&apos;으로
-              두세요
+              {stage === 'pages'
+                ? '고른 쪽의 단어만 문제지에 실립니다'
+                : "브라우저 인쇄 설정에서 배율은 100%, 여백은 '없음'으로 두세요"}
             </span>
           </div>
 
-          <div className={s.stage} ref={ref}>
-            {selectedEntries.length === 0 ? (
-              <p className={s.emptyWords}>
-                인쇄할 단어가 없습니다. 왼쪽에서 단어를 선택해주세요.
-              </p>
-            ) : (
-              <Sheet
-                entries={printedEntries}
-                options={sheetOptions}
-                scale={scale}
-              />
-            )}
-          </div>
+          {stage === 'pages' && canPickPages ? (
+            <PagePicker wordbook={wordbook} />
+          ) : (
+            <div className={s.stage} ref={ref}>
+              {selectedEntries.length === 0 ? (
+                <p className={s.emptyWords}>
+                  인쇄할 단어가 없습니다. 쪽이나 단어를 골라주세요.
+                </p>
+              ) : (
+                <Sheet
+                  entries={printedEntries}
+                  options={sheetOptions}
+                  scale={scale}
+                />
+              )}
+            </div>
+          )}
         </main>
       </div>
     </div>

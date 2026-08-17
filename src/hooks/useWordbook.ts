@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_EXTRACT_OPTIONS,
   DEFAULT_SHEET_OPTIONS,
@@ -6,6 +6,7 @@ import {
   STORAGE_KEY,
 } from '@/constants';
 import {
+  allPages,
   buildEntries,
   createSeed,
   extractPairs,
@@ -15,11 +16,14 @@ import {
   readDocument,
   readMeaningCache,
   resolveFaces,
+  textOfPages,
   UnsupportedFileError,
   writeMeaningCache,
+  type PageThumbnail,
 } from '@/lib';
 import type {
   ExtractOptions,
+  Stage,
   FaceMode,
   ReadingMode,
   SheetOptions,
@@ -34,6 +38,7 @@ interface PersistedState {
   sheetOptions: SheetOptions;
   readingMode: ReadingMode;
   pairsFound: boolean;
+  selectedPages: number[];
 }
 
 const load = (): PersistedState | null => {
@@ -65,9 +70,46 @@ const useWordbook = () => {
   /** 문서에서 뜻을 찾아냈는지. 한글 시트를 고를 수 있는지가 여기 달렸다. */
   const [pairsFound, setPairsFound] = useState(restored?.pairsFound ?? false);
 
+  /** 고른 쪽(1부터). 단어는 이 쪽들에서만 뽑는다. */
+  const [selectedPages, setSelectedPages] = useState<number[]>(
+    restored?.selectedPages ?? [],
+  );
+  /** 쪽별 미리보기 그림. 새로고침하면 파일이 없어 다시 못 그리므로 저장하지 않는다. */
+  const [thumbnails, setThumbnails] = useState<Record<number, PageThumbnail>>(
+    {},
+  );
+  /**
+   * 지금 문서의 그림을 그릴 수 있는지.
+   *
+   * 아직 안 그려진 것과 영영 못 그리는 것은 화면에서 다르게 안내해야 한다.
+   * 새로고침 뒤에는 원본 파일이 없어 후자다.
+   */
+  const [canRenderThumbnails, setCanRenderThumbnails] = useState(false);
+  const thumbnailJob = useRef<AbortController>(null);
+  /** object URL 은 스스로 사라지지 않는다. 버릴 때 되돌려주려고 들고 있는다. */
+  const thumbnailUrls = useRef<string[]>([]);
+
+  const dropThumbnails = useCallback(() => {
+    thumbnailJob.current?.abort();
+    for (const url of thumbnailUrls.current) URL.revokeObjectURL(url);
+    thumbnailUrls.current = [];
+    setThumbnails({});
+    setCanRenderThumbnails(false);
+  }, []);
+
+  /* 화면을 떠날 때도 그리던 작업을 끊고 그림을 반납한다. */
+  useEffect(() => dropThumbnails, [dropThumbnails]);
+
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
+
+  /**
+   * 지금 보고 있는 단계.
+   * 파일을 열면 쪽 고르기부터 보여준다. 어느 DAY 를 뽑을지 정하는 게 먼저고,
+   * 단어장은 그 결과를 확인하는 자리다.
+   */
+  const [stage, setStage] = useState<Stage>('sheet');
 
   /** 사전에서 뜻을 받아오는 중일 때의 진행 문구. */
   const [lookupStatus, setLookupStatus] = useState<string>();
@@ -78,16 +120,18 @@ const useWordbook = () => {
    * 한도를 넘는 문서는 단어 목록만 남긴다.
    */
   useEffect(() => {
+    const tooLong =
+      (source?.pages.reduce((sum, page) => sum + page.length, 0) ?? 0) >
+      MAX_PERSISTED_TEXT;
+
     const payload: PersistedState = {
-      source: source && {
-        ...source,
-        text: source.text.length > MAX_PERSISTED_TEXT ? '' : source.text,
-      },
+      source: source && { ...source, pages: tooLong ? [] : source.pages },
       entries,
       extractOptions,
       sheetOptions,
       readingMode,
       pairsFound,
+      selectedPages,
     };
 
     try {
@@ -95,34 +139,67 @@ const useWordbook = () => {
     } catch {
       // 용량을 넘기면 저장만 건너뛴다. 화면 동작에는 영향이 없다.
     }
-  }, [source, entries, extractOptions, sheetOptions, readingMode, pairsFound]);
+  }, [
+    source,
+    entries,
+    extractOptions,
+    sheetOptions,
+    readingMode,
+    pairsFound,
+    selectedPages,
+  ]);
 
   const openFile = useCallback(
     async (file: File) => {
       setBusy(true);
       setError(undefined);
       setStatus('파일을 여는 중…');
+      dropThumbnails();
+
+      const job = new AbortController();
+      thumbnailJob.current = job;
 
       try {
-        const document = await readDocument(file, (loaded, total) =>
-          setStatus(`${total}쪽 중 ${loaded}쪽 읽는 중…`),
-        );
+        /*
+         * 쪽 그림은 본문을 다 읽은 뒤 같은 문서에서 이어 그린다.
+         * 그래서 `readDocument` 가 끝난 뒤에도 한 장씩 늦게 도착한다.
+         */
+        const document = await readDocument(file, {
+          onProgress: (loaded, total) =>
+            setStatus(`${total}쪽 중 ${loaded}쪽 읽는 중…`),
+          signal: job.signal,
+          onThumbnail: (pageNumber, thumbnail) => {
+            thumbnailUrls.current.push(thumbnail.url);
+            setThumbnails((previous) => ({
+              ...previous,
+              [pageNumber]: thumbnail,
+            }));
+          },
+        });
+
+        /* 처음에는 전부 고른 상태로 둔다. 좁히는 건 사용자가 한다. */
+        const pages = allPages(document.pages.length);
+        const text = textOfPages(document.pages, pages);
 
         /* 단어장 형식으로 편집된 문서면 뜻까지 함께 읽는다. */
-        const pairs = extractPairs(document.text);
-        const foundPairs = hasEnoughPairs(pairs);
+        const foundPairs = hasEnoughPairs(extractPairs(text));
         const mode: ReadingMode = foundPairs ? 'pair' : 'word';
 
-        const nextEntries = buildEntries(document.text, extractOptions, mode);
+        const nextEntries = buildEntries(text, extractOptions, mode);
 
         if (nextEntries.length === 0) {
           setError(
             '영어 단어를 찾지 못했습니다. 스캔한 이미지 PDF는 글자를 읽을 수 없습니다.',
           );
+          /* 쓰지도 않을 그림을 계속 그릴 이유가 없다. */
+          dropThumbnails();
           return;
         }
 
+        setCanRenderThumbnails(document.format === 'pdf');
         setSource(document);
+        setSelectedPages(pages);
+        setStage(document.pages.length > 1 ? 'pages' : 'sheet');
         setEntries(nextEntries);
         setReadingMode(mode);
         setPairsFound(foundPairs);
@@ -141,23 +218,22 @@ const useWordbook = () => {
             ? caught.message
             : '파일을 읽지 못했습니다. 파일이 손상되었거나 암호가 걸려 있을 수 있습니다.',
         );
+        dropThumbnails();
       } finally {
         setBusy(false);
         setStatus(undefined);
       }
     },
-    [extractOptions],
+    [dropThumbnails, extractOptions],
   );
 
   /**
-   * 추출 조건이 바뀌면 원문에서 단어를 다시 뽑는다.
+   * 단어를 다시 뽑는다.
    * 제외 표시와 이미 채운 뜻은 살린다. 사전에서 받아온 뜻이 조건 하나 건드릴 때마다
    * 날아가면 다시 받아야 한다.
    */
-  const reextract = useCallback(
-    (options: ExtractOptions, mode: ReadingMode) => {
-      if (!source?.text) return;
-
+  const rebuild = useCallback(
+    (text: string, options: ExtractOptions, mode: ReadingMode) => {
       const excluded = new Set(
         entries.filter((entry) => entry.excluded).map((entry) => entry.key),
       );
@@ -168,29 +244,58 @@ const useWordbook = () => {
       );
 
       setEntries(
-        buildEntries(source.text, options, mode).map((entry) => ({
+        buildEntries(text, options, mode).map((entry) => ({
           ...entry,
           meaning: entry.meaning ?? meanings.get(entry.key),
           excluded: excluded.has(entry.key),
         })),
       );
     },
-    [entries, source],
+    [entries],
+  );
+
+  /** 지금 고른 쪽의 원문. 단어 추출은 전부 이걸 거친다. */
+  const selectedText = useMemo(
+    () => (source ? textOfPages(source.pages, selectedPages) : ''),
+    [source, selectedPages],
   );
 
   const updateExtractOptions = useCallback(
     (patch: Partial<ExtractOptions>) => {
       const next = { ...extractOptions, ...patch };
       setExtractOptions(next);
-      reextract(next, readingMode);
+      if (selectedText) rebuild(selectedText, next, readingMode);
     },
-    [extractOptions, readingMode, reextract],
+    [extractOptions, readingMode, rebuild, selectedText],
+  );
+
+  /** 고른 쪽이 바뀌면 그 쪽들로만 단어를 다시 뽑는다. */
+  const changePages = useCallback(
+    (pages: number[]) => {
+      const next = [...new Set(pages)].sort((a, b) => a - b);
+      setSelectedPages(next);
+
+      if (!source) return;
+      rebuild(textOfPages(source.pages, next), extractOptions, readingMode);
+    },
+    [extractOptions, readingMode, rebuild, source],
+  );
+
+  const togglePage = useCallback(
+    (pageNumber: number) => {
+      changePages(
+        selectedPages.includes(pageNumber)
+          ? selectedPages.filter((page) => page !== pageNumber)
+          : [...selectedPages, pageNumber],
+      );
+    },
+    [changePages, selectedPages],
   );
 
   const changeReadingMode = useCallback(
     (mode: ReadingMode) => {
       setReadingMode(mode);
-      reextract(extractOptions, mode);
+      if (selectedText) rebuild(selectedText, extractOptions, mode);
 
       setSheetOptions((previous) => ({
         ...previous,
@@ -203,7 +308,7 @@ const useWordbook = () => {
             : previous.order,
       }));
     },
-    [extractOptions, reextract],
+    [extractOptions, rebuild, selectedText],
   );
 
   const updateSheetOptions = useCallback((patch: Partial<SheetOptions>) => {
@@ -313,13 +418,15 @@ const useWordbook = () => {
 
   const reset = useCallback(() => {
     window.localStorage.removeItem(STORAGE_KEY);
+    dropThumbnails();
     setSource(null);
     setEntries([]);
+    setSelectedPages([]);
     setError(undefined);
     setReadingMode('word');
     setPairsFound(false);
     setSheetOptions({ ...DEFAULT_SHEET_OPTIONS, seed: createSeed() });
-  }, []);
+  }, [dropThumbnails]);
 
   const selectedEntries = useMemo(
     () => entries.filter((entry) => !entry.excluded),
@@ -329,6 +436,20 @@ const useWordbook = () => {
   const orderedEntries = useMemo(
     () => orderEntries(selectedEntries, sheetOptions.order, sheetOptions.seed),
     [selectedEntries, sheetOptions.order, sheetOptions.seed],
+  );
+
+  const pageCount = source?.pages.length ?? 0;
+
+  /**
+   * 쪽마다 몇 단어가 나오는지.
+   * 표지처럼 비어 있는 쪽을 고르는 헛수고를 막아준다.
+   */
+  const pageWordCounts = useMemo(
+    () =>
+      (source?.pages ?? []).map(
+        (page) => buildEntries(page, extractOptions, readingMode).length,
+      ),
+    [source, extractOptions, readingMode],
   );
 
   /** 문서에서 뽑았든 사전에서 받았든, 뜻이 하나라도 있어야 한글 문제를 낼 수 있다. */
@@ -365,9 +486,18 @@ const useWordbook = () => {
     error,
     lookupStatus,
     /** 원문이 남아 있어야 추출 조건을 다시 걸 수 있다. */
-    canReextract: Boolean(source?.text),
+    canReextract: Boolean(source?.pages.some((page) => page.length > 0)),
+    selectedPages,
+    thumbnails,
+    canRenderThumbnails,
+    pageCount,
+    pageWordCounts,
+    stage,
+    setStage,
     openFile,
     fetchMeanings,
+    changePages,
+    togglePage,
     updateExtractOptions,
     changeReadingMode,
     updateSheetOptions,

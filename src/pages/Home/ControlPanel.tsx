@@ -14,6 +14,7 @@ import {
   READING_MODE_LABEL,
   SHEET_GRID,
 } from '@/constants';
+import { formatPageRanges } from '@/lib';
 import type { Wordbook } from '@/hooks';
 import type { FaceMode, FontScale, ReadingMode, SortOrder } from '@/types';
 import WordPicker from './WordPicker';
@@ -63,6 +64,8 @@ const ControlPanel = ({ wordbook }: Props) => {
     missingMeaningCount,
     lookupStatus,
     canReextract,
+    selectedPages,
+    pageCount,
     updateExtractOptions,
     updateSheetOptions,
     changeReadingMode,
@@ -72,7 +75,8 @@ const ControlPanel = ({ wordbook }: Props) => {
   /* 한글이 한 글자도 안 읽혔다면 파서 문제가 아니라 문서에 글자가 없는 것이다. */
   const noHangulInFile = (source?.hangulCount ?? 0) === 0;
   const perPage = sheetOptions.columns * sheetOptions.rows;
-  const pageCount = Math.max(1, Math.ceil(selectedEntries.length / perPage));
+  /* 인쇄될 시트 장수. 위쪽 pageCount(원본 PDF 쪽수)와 다른 값이다. */
+  const sheetCount = Math.max(1, Math.ceil(selectedEntries.length / perPage));
 
   return (
     <aside className={s.panel}>
@@ -81,9 +85,14 @@ const ControlPanel = ({ wordbook }: Props) => {
           <span className={s.sourceName}>{source?.name}</span>
           <span className={s.sourceMeta}>
             {source?.format.toUpperCase()}
-            {source?.pageCount ? ` · ${source.pageCount}쪽` : ''} · 단어{' '}
-            {entries.length}개
+            {pageCount > 1 ? ` · ${selectedPages.length}/${pageCount}쪽` : ''} ·
+            단어 {entries.length}개
           </span>
+          {pageCount > 1 && selectedPages.length < pageCount && (
+            <span className={s.sourceMeta}>
+              {formatPageRanges(selectedPages)}쪽에서 뽑았습니다
+            </span>
+          )}
         </div>
 
         {/*
@@ -213,7 +222,7 @@ const ControlPanel = ({ wordbook }: Props) => {
         <div className={s.sectionHead}>
           <h2 className={s.sectionTitle}>인쇄</h2>
           <span className={s.sectionNote}>
-            {pageCount}장 · 쪽당 {perPage}개
+            {sheetCount}장 · 쪽당 {perPage}개
           </span>
         </div>
 

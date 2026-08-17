@@ -4,9 +4,11 @@ export type SourceFormat = 'pdf' | 'docx';
 export interface SourceDocument {
   name: string;
   format: SourceFormat;
-  text: string;
-  /** PDF만 채워진다. */
-  pageCount?: number;
+  /**
+   * 쪽별 원문. 쪽을 골라 단어를 뽑아야 해서 합치지 않고 나눠 둔다.
+   * Word 는 쪽 개념이 없어 한 칸짜리 배열이다.
+   */
+  pages: string[];
   /**
    * 문서에서 읽힌 한글 글자 수.
    * 뜻을 못 뽑았을 때 원인이 '한글이 아예 안 읽힘'인지 '짝을 못 지음'인지 가른다.
@@ -56,6 +58,9 @@ export interface ExtractOptions {
 export type SortOrder = 'random' | 'alphabet' | 'frequency' | 'appearance';
 
 export type FontScale = 'small' | 'medium' | 'large';
+
+/** 화면 단계. 쪽을 고른 다음 단어장을 확인한다. */
+export type Stage = 'pages' | 'sheet';
 
 export interface SheetOptions {
   /** 무엇을 문제로 낼지. */
